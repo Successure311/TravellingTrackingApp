@@ -163,12 +163,18 @@ function findUser_(name) {
   return null;
 }
 
-// the traveller's name when user + password match, otherwise null
+// the traveller's name when user + password match, otherwise null.
+// A password typed by hand in the sheet (plain text) also works, and is scrambled on first login.
 function authUser_(user, pass) {
   var u = findUser_(user);
   if (!u || !u.stored || !pass) return null;
-  var parts = String(u.stored).split(':');
-  return parts.length === 2 && hash_(parts[0], String(pass)) === parts[1] ? u.name : null;
+  var stored = String(u.stored);
+  var parts = stored.split(':');
+  if (parts.length === 2 && parts[0].length >= 30) return hash_(parts[0], String(pass)) === parts[1] ? u.name : null;
+  if (stored.trim() !== String(pass)) return null;
+  var salt = Utilities.getUuid();
+  u.sh.getRange(u.row, 2).setNumberFormat('@').setValue(salt + ':' + hash_(salt, String(pass)));
+  return u.name;
 }
 
 function register_(user, pass) {
