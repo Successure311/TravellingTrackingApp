@@ -16,7 +16,7 @@
 var SCHEMA = {
   Travel: ['Id', 'Person', 'Mode', 'Source', 'DepartDate', 'DepartTime', 'Destination', 'ArrivalDate', 'ArrivalTime', 'TripType'], // TripType: Business or Personal (blank = Personal)
   Stay: ['Person', 'Date', 'Type', 'City'],
-  People: ['Name', 'Password'] // every traveller = login. Name is the username (not case sensitive); Password is stored salted+hashed, never as plain text
+  People: ['Name', 'Password'] // every traveller = login. Name is the username (not case sensitive); Password is plain text so you can read/change it in the sheet
 };
 // columns kept as plain text so Sheets never turns "2026-10-24" or "09:30" into a date/serial
 var TEXT_COLS = {
@@ -164,17 +164,20 @@ function findUser_(name) {
 }
 
 // the traveller's name when user + password match, otherwise null.
-// A password typed by hand in the sheet (plain text) also works, and is scrambled on first login.
+// Passwords are kept as plain text in the sheet so you can read and change them there.
+// An older scrambled one still works once: on a correct login it is rewritten as the plain password.
 function authUser_(user, pass) {
   var u = findUser_(user);
   if (!u || !u.stored || !pass) return null;
-  var stored = String(u.stored);
+  var stored = String(u.stored).trim();
+  var pw = String(pass);
   var parts = stored.split(':');
-  if (parts.length === 2 && parts[0].length >= 30) return hash_(parts[0], String(pass)) === parts[1] ? u.name : null;
-  if (stored.trim() !== String(pass)) return null;
-  var salt = Utilities.getUuid();
-  u.sh.getRange(u.row, 2).setNumberFormat('@').setValue(salt + ':' + hash_(salt, String(pass)));
-  return u.name;
+  if (parts.length === 2 && parts[0].length >= 30 && parts[1].length === 64) {
+    if (hash_(parts[0], pw) !== parts[1]) return null;
+    u.sh.getRange(u.row, 2).setNumberFormat('@').setValue(pw);
+    return u.name;
+  }
+  return stored === pw ? u.name : null;
 }
 
 function register_(user, pass) {
@@ -183,8 +186,7 @@ function register_(user, pass) {
   if (String(pass || '').length < 4) return { error: 'Password needs at least 4 characters.' };
   var u = findUser_(name);
   if (u && u.stored) return { error: 'That name is already registered. Use Login instead.' };
-  var salt = Utilities.getUuid();
-  var stored = salt + ':' + hash_(salt, String(pass));
+  var stored = String(pass);
   var sh = sheet_('People');
   if (u) {
     // a name that already existed in the sheet without a password: its owner now sets one
