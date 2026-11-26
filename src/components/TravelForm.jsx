@@ -187,7 +187,7 @@ export default function TravelForm({ trips, upcoming = [], people, person, setPe
           </div>
         )}
         <div className="p-4 pb-0">
-          <PersonPicker people={people} value={person} onChange={setPerson} onRemove={onRemovePerson} />
+          <PersonPicker people={people} value={person} onChange={setPerson} onRemove={onRemovePerson} locked />
         </div>
         {/* mode */}
         <div className="grid grid-cols-3 gap-2 p-4">

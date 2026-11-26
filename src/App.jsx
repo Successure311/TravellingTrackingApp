@@ -4,8 +4,8 @@ import StayForm from "./components/StayForm.jsx";
 import Insights from "./components/Insights.jsx";
 import { BedIcon, ChartIcon, CloudShape, Logo, TicketIcon } from "./components/Icons.jsx";
 import { useData } from "./hooks/useData.js";
-import { enqueue } from "./lib/outbox.js";
-import { getHiddenPeople, getLocalPeople, saveHiddenPeople, saveLocalPeople } from "./lib/person.js";
+import Login from "./components/Login.jsx";
+import { clearSession, getSession, saveSession } from "./lib/auth.js";
 
 
 const TABS = [
@@ -15,6 +15,27 @@ const TABS = [
 ];
 
 export default function App() {
+  const [session, setSession] = useState(getSession);
+  const logout = useCallback(() => {
+    clearSession();
+    setSession(null);
+  }, []);
+  if (!session) {
+    return (
+      <Login
+        onDone={(s) => {
+          // a different traveller on this device must not see the last one's saved copy
+          if (getSession()?.name !== s.name) clearSession();
+          saveSession(s);
+          setSession(s);
+        }}
+      />
+    );
+  }
+  return <Home key={session.name} user={session.name} onLogout={logout} />;
+}
+
+function Home({ user, onLogout }) {
   const [tab, setTab] = useState(() => {
     try {
       return localStorage.getItem("wayfarer_tab") || "travel";
@@ -24,49 +45,11 @@ export default function App() {
   });
   const [toast, setToast] = useState(null);
   const timer = useRef(null);
-  const { travel, upcoming, stay, people: syncedPeople, loading, error, pending, refresh } = useData();
-  const [localPeople, setLocalPeople] = useState(getLocalPeople);
-  // An old one-time reset hid every sheet name on a device; show them all again, once.
-  const [hidden, setHidden] = useState(() => {
-    try {
-      if (localStorage.getItem("wayfarer_unhide") !== "1") {
-        saveHiddenPeople([]);
-        localStorage.setItem("wayfarer_unhide", "1");
-        return [];
-      }
-    } catch {
-      /* ignore */
-    }
-    return getHiddenPeople();
-  });
-  const people = [...new Set([...syncedPeople, ...localPeople])].filter((p) => !hidden.includes(p)).sort();
-  // nothing is remembered between opens: pick the traveller each time (one traveller is picked for you)
-  const [person, setPerson] = useState("");
-  const activePerson = person || (people.length === 1 ? people[0] : "");
-  const removePerson = (p) => {
-    const nextHidden = [...new Set([...hidden, p])];
-    setHidden(nextHidden);
-    saveHiddenPeople(nextHidden);
-    const nextLocal = localPeople.filter((x) => x !== p);
-    setLocalPeople(nextLocal);
-    saveLocalPeople(nextLocal);
-    if (activePerson === p) choosePerson("");
-  };
-  const choosePerson = (p) => {
-    setPerson(p);
-    if (hidden.includes(p)) {
-      const next = hidden.filter((x) => x !== p);
-      setHidden(next);
-      saveHiddenPeople(next);
-    }
-    if (p && !people.includes(p)) {
-      const next = [...localPeople, p];
-      setLocalPeople(next);
-      saveLocalPeople(next);
-      // save the new name in the Sheet so every device shows it, even before a first entry
-      enqueue({ key: `person-${p}`, kind: "person", row: { name: p }, payload: { sheet: "People", action: "upsert", key_column: "Name", row: { Name: p } } });
-    }
-  };
+  const { travel, upcoming, stay, loading, error, pending } = useData(onLogout);
+  // only the logged-in traveller exists in the app
+  const people = [user];
+  const activePerson = user;
+  const choosePerson = () => {};
 
   const notify = useCallback((msg, type = "ok") => {
     clearTimeout(timer.current);
@@ -105,6 +88,14 @@ export default function App() {
             <span className="display text-lg font-bold tracking-wide text-white">TripLog</span>
             <div className="ml-auto flex items-center gap-2">
               {pending > 0 && <span className="mono rounded-full bg-white/25 px-2.5 py-1 text-xs text-white">{pending} syncing</span>}
+              <button
+                onClick={() => {
+                  if (window.confirm(pending > 0 ? `Log out ${user}? ${pending} entries have not finished syncing and will be lost.` : `Log out ${user}?`)) onLogout();
+                }}
+                className="rounded-full bg-white/25 px-3 py-1 text-xs font-semibold text-white active:scale-95"
+              >
+                {user.split(" ")[0]} · Logout
+              </button>
             </div>
           </div>
           <h1 className="display mt-5 text-[28px] font-bold leading-tight text-white">{cur.title}</h1>
@@ -115,8 +106,8 @@ export default function App() {
       {error && <p className="mx-4 mt-3 rounded-xl border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</p>}
 
       <main className="px-4 pt-5">
-        {tab === "travel" && <TravelForm trips={travel} upcoming={upcoming} people={people} person={activePerson} setPerson={choosePerson} onRemovePerson={removePerson} notify={notify} />}
-        {tab === "stay" && <StayForm stays={stay} people={people} person={activePerson} setPerson={choosePerson} onRemovePerson={removePerson} notify={notify} />}
+        {tab === "travel" && <TravelForm trips={travel} upcoming={upcoming} people={people} person={activePerson} setPerson={choosePerson} notify={notify} />}
+        {tab === "stay" && <StayForm stays={stay} people={people} person={activePerson} setPerson={choosePerson} notify={notify} />}
         {tab === "insights" && <Insights travel={travel} stay={stay} people={people} person={activePerson} loading={loading} />}
       </main>
 

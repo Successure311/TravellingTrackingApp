@@ -58,7 +58,7 @@ function loadCache() {
   }
 }
 
-export function useData() {
+export function useData(onAuthFail) {
   const cached = useRef(loadCache()).current;
   const [server, setServer] = useState(cached ? { people: [], ...cached } : { travel: [], stay: [], people: [] });
   const [loading, setLoading] = useState(!cached);
@@ -93,12 +93,13 @@ export function useData() {
         }
       }
     } catch (e) {
-      if (!silent) setError(e.message || "Could not load data");
+      if (e.auth) onAuthFail?.();
+      else if (!silent) setError(e.message || "Could not load data");
     } finally {
       inFlight.current = false;
       setLoading(false);
     }
-  }, []);
+  }, [onAuthFail]);
 
   useEffect(() => {
     // opening the app, coming back to it, or regaining signal: read the sheet fresh right away

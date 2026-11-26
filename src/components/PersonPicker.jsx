@@ -16,7 +16,7 @@ export function Avatar({ name, size = 28 }) {
 }
 
 // Who is travelling: a dropdown of every added name, with "+ Add new traveller" at the bottom.
-export default function PersonPicker({ people, value, onChange, label = "Traveller", allowAll = false, canAdd = true, onRemove }) {
+export default function PersonPicker({ people, value, onChange, label = "Traveller", allowAll = false, canAdd = true, onRemove, locked = false }) {
   const [open, setOpen] = useState(false);
   const [confirm, confirmUI] = useConfirm();
   const [adding, setAdding] = useState(false);
@@ -56,6 +56,18 @@ export default function PersonPicker({ people, value, onChange, label = "Travell
     setOpen(false);
     setAdding(false);
   };
+
+  if (locked && value && value !== "all") {
+    return (
+      <div>
+        <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-mist">{label}</span>
+        <div className="flex h-14 w-full items-center gap-3 rounded-xl border border-line bg-night/60 px-3">
+          <Avatar name={value} size={32} />
+          <span className="display flex-1 truncate text-lg font-bold">{value}</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div ref={wrap} className="relative">

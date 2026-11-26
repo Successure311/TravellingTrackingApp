@@ -77,7 +77,7 @@ export default function Insights({ travel: allTravel, stay: allStay, people, per
   return (
     <div className="space-y-4">
       {/* filters: traveller, year, month */}
-      <PersonPicker people={people} value={effectiveWho} onChange={setWho} allowAll canAdd={false} />
+      <PersonPicker people={people} value={effectiveWho} onChange={setWho} allowAll canAdd={false} locked />
       <div className="grid grid-cols-3 gap-2">
         {[["all", "All trips"], ["Personal", "Personal"], ["Business", "Business"]].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setKind(k)} className={`display h-10 rounded-xl border text-sm font-bold active:scale-95 ${kind === k ? "border-sky text-sky" : "border-line text-mist"}`}>

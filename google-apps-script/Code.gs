@@ -16,16 +16,16 @@
 var SCHEMA = {
   Travel: ['Id', 'Person', 'Mode', 'Source', 'DepartDate', 'DepartTime', 'Destination', 'ArrivalDate', 'ArrivalTime', 'TripType'], // TripType: Business or Personal (blank = Personal)
   Stay: ['Person', 'Date', 'Type', 'City'],
-  People: ['Name'] // every traveller, so a new name shows on all devices before its first entry
+  People: ['Name', 'Password'] // every traveller = login. Name is the username (not case sensitive); Password is stored salted+hashed, never as plain text
 };
 // columns kept as plain text so Sheets never turns "2026-10-24" or "09:30" into a date/serial
 var TEXT_COLS = {
   Travel: ['DepartDate', 'DepartTime', 'ArrivalDate', 'ArrivalTime'],
   Stay: ['Date'],
-  People: []
+  People: ['Password']
 };
 var TIME_COLS = ['DepartTime', 'ArrivalTime'];
-var CACHE_KEY = 'all_v5';
+var CACHE_KEY = 'all_v6';
 
 function setup() {
   // also puts the existing rows in date order
@@ -112,7 +112,7 @@ function readAll_(name) {
   values.forEach(function (r) {
     if (!r[0]) return;
     var o = {};
-    cols.forEach(function (c, i) { o[c] = r[i]; });
+    cols.forEach(function (c, i) { if (c !== 'Password') o[c] = r[i]; });
     out.push(o);
   });
   return out;
@@ -124,20 +124,70 @@ function onEdit() {
   CacheService.getScriptCache().remove(CACHE_KEY);
 }
 
-function doGet(e) {
-  try {
-    var p = (e && e.parameter) || {};
-    var cache = CacheService.getScriptCache();
-    if (!p.fresh) {
-      var hit = cache.get(CACHE_KEY);
-      if (hit) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
-    }
-    var body = JSON.stringify({ travel: readAll_('Travel'), stay: readAll_('Stay'), people: readAll_('People') });
-    if (body.length < 90000) cache.put(CACHE_KEY, body, 30);
-    return ContentService.createTextOutput(body).setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return json_({ error: String(err) });
+// Every row of Travel + Stay, cached 30 s. Never handed out as is: see load below.
+function allData_(fresh) {
+  var cache = CacheService.getScriptCache();
+  if (!fresh) {
+    var hit = cache.get(CACHE_KEY);
+    if (hit) return JSON.parse(hit);
   }
+  var data = { travel: readAll_('Travel'), stay: readAll_('Stay') };
+  var body = JSON.stringify(data);
+  if (body.length < 90000) cache.put(CACHE_KEY, body, 30);
+  return data;
+}
+
+// Reading needs a login, so opening the /exec link in a browser shows nothing.
+function doGet() {
+  return json_({ error: 'Login required' });
+}
+
+// ---- accounts (People sheet: Name + salted password hash) ----
+function nameKey_(s) { return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+
+function hash_(salt, pass) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pass, Utilities.Charset.UTF_8);
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+// { row, name, stored } of the traveller with this username, or null
+function findUser_(name) {
+  var sh = sheet_('People');
+  var last = sh.getLastRow();
+  var key = nameKey_(name);
+  if (!key || last < 2) return null;
+  var vals = sh.getRange(2, 1, last - 1, 2).getDisplayValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (nameKey_(vals[i][0]) === key) return { sh: sh, row: i + 2, name: String(vals[i][0]).trim(), stored: vals[i][1] };
+  }
+  return null;
+}
+
+// the traveller's name when user + password match, otherwise null
+function authUser_(user, pass) {
+  var u = findUser_(user);
+  if (!u || !u.stored || !pass) return null;
+  var parts = String(u.stored).split(':');
+  return parts.length === 2 && hash_(parts[0], String(pass)) === parts[1] ? u.name : null;
+}
+
+function register_(user, pass) {
+  var name = String(user || '').replace(/\s+/g, ' ').trim();
+  if (!name || name.length > 40) return { error: 'Enter your name (up to 40 letters).' };
+  if (String(pass || '').length < 4) return { error: 'Password needs at least 4 characters.' };
+  var u = findUser_(name);
+  if (u && u.stored) return { error: 'That name is already registered. Use Login instead.' };
+  var salt = Utilities.getUuid();
+  var stored = salt + ':' + hash_(salt, String(pass));
+  var sh = sheet_('People');
+  if (u) {
+    // a name that already existed in the sheet without a password: its owner now sets one
+    sh.getRange(u.row, 2).setNumberFormat('@').setValue(stored);
+  } else {
+    writeRow_(sh, 'People', sh.getLastRow() + 1, [name, stored]);
+    sortSheet_(sh, 'People');
+  }
+  return { ok: true, name: u ? u.name : name };
 }
 
 function toRow_(name, row) {
@@ -220,9 +270,31 @@ function doPost(e) {
   if (!lock.tryLock(20000)) return json_({ error: 'Server busy, try again.', retryable: true });
   try {
     var body = JSON.parse(e.postData.contents);
+
+    if (body.action === 'register') {
+      var reg = register_(body.user, body.pass);
+      SpreadsheetApp.flush();
+      return json_(reg);
+    }
+
+    // everything else needs a valid login
+    var me = authUser_(body.user, body.pass);
+    if (!me) return json_({ error: 'Wrong username or password.', auth: true });
+    var mine = nameKey_(me);
+
+    if (body.action === 'login') return json_({ ok: true, name: me });
+
+    if (body.action === 'load') {
+      // only this traveller's own rows ever leave the script
+      var all = allData_(!!body.fresh);
+      var own = function (r) { return nameKey_(r.Person) === mine; };
+      return json_({ travel: all.travel.filter(own), stay: all.stay.filter(own), people: [{ Name: me }] });
+    }
+
     var name = body.sheet;
-    if (!name || !SCHEMA[name]) return json_({ error: 'Unknown sheet: ' + name });
+    if (name !== 'Travel' && name !== 'Stay') return json_({ error: 'Unknown sheet: ' + name });
     var sh = sheet_(name);
+    if (body.row) body.row.Person = me; // a traveller can only write their own rows
 
     if (body.action === 'delete') {
       var r;
@@ -232,11 +304,14 @@ function doPost(e) {
         r = findRowMulti_(sh, name, dk, dk.map(function (k) { return body.row[k]; }));
       } else {
         r = findRow_(sh, body.key_column || 'Id', name, body.id);
+        // Travel rows are removed only by their owner
+        if (r > 0 && nameKey_(sh.getRange(r, SCHEMA[name].indexOf('Person') + 1).getDisplayValue()) !== mine) r = -1;
       }
       if (r > 0) sh.deleteRow(r);
     } else if (body.action === 'upsert') {
       var keys = body.key_columns || [body.key_column];
       var at = findRowMulti_(sh, name, keys, keys.map(function (k) { return body.row[k]; }));
+      if (at > 0 && nameKey_(sh.getRange(at, SCHEMA[name].indexOf('Person') + 1).getDisplayValue()) !== mine) return json_({ error: 'Not your entry.' });
       writeRow_(sh, name, at > 0 ? at : sh.getLastRow() + 1, toRow_(name, body.row));
     } else if (!(body.cid && seen_(body.cid))) {
       // append (a retried request with the same cid is ignored)

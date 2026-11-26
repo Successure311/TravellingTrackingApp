@@ -132,7 +132,7 @@ export default function StayForm({ stays, people, person, setPerson, onRemovePer
   return (
     <form onSubmit={submit} className="space-y-4 rise">
       <div className="rounded-2xl border border-line bg-deck p-4">
-        <PersonPicker people={people} value={person} onChange={setPerson} onRemove={onRemovePerson} />
+        <PersonPicker people={people} value={person} onChange={setPerson} onRemove={onRemovePerson} locked />
       </div>
       <div className="grid grid-cols-2 gap-3">
         {Object.entries(TYPES).map(([key, t]) => {
