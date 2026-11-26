@@ -58,6 +58,17 @@ function loadCache() {
   }
 }
 
+const shape = (out) => ({ travel: (out.travel || []).map(normTravel), stay: (out.stay || []).map(normStay), people: (out.people || []).map((r) => normPerson(r.Name)).filter(Boolean) });
+
+// the login already fetched this traveller's rows: store them so the app opens with data on screen
+export function primeCache(out) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(shape(out)));
+  } catch {
+    /* ignore */
+  }
+}
+
 export function useData(onAuthFail) {
   const cached = useRef(loadCache()).current;
   const [server, setServer] = useState(cached ? { people: [], ...cached } : { travel: [], stay: [], people: [] });
@@ -79,7 +90,7 @@ export function useData(onAuthFail) {
     inFlight.current = true;
     try {
       const out = await fetchAll(fresh);
-      const data = { travel: (out.travel || []).map(normTravel), stay: (out.stay || []).map(normStay), people: (out.people || []).map((r) => normPerson(r.Name)).filter(Boolean) };
+      const data = shape(out);
       const sig = JSON.stringify(data);
       setError(null);
       // only touch the screen when something really changed in the sheet

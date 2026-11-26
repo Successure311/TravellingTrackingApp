@@ -35,5 +35,5 @@ export async function fetchAll(fresh = false) {
   return sheetPost({ action: "load", fresh });
 }
 
-export const login = (user, pass) => sheetPost({ action: "login", user, pass });
+export const login = (user, pass) => sheetPost({ action: "load", fresh: true, user, pass });
 export const register = (user, pass) => sheetPost({ action: "register", user, pass });

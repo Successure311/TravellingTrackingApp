@@ -3,7 +3,8 @@ import TravelForm from "./components/TravelForm.jsx";
 import StayForm from "./components/StayForm.jsx";
 import Insights from "./components/Insights.jsx";
 import { BedIcon, ChartIcon, CloudShape, Logo, TicketIcon } from "./components/Icons.jsx";
-import { useData } from "./hooks/useData.js";
+import { primeCache, useData } from "./hooks/useData.js";
+import { useConfirm } from "./components/ConfirmDialog.jsx";
 import Login from "./components/Login.jsx";
 import { clearSession, getSession, saveSession } from "./lib/auth.js";
 
@@ -23,10 +24,11 @@ export default function App() {
   if (!session) {
     return (
       <Login
-        onDone={(s) => {
+        onDone={(s, data) => {
           // a different traveller on this device must not see the last one's saved copy
           if (getSession()?.name !== s.name) clearSession();
           saveSession(s);
+          if (data) primeCache(data);
           setSession(s);
         }}
       />
@@ -43,6 +45,7 @@ function Home({ user, onLogout }) {
       return "travel";
     }
   });
+  const [confirm, confirmUI] = useConfirm();
   const [toast, setToast] = useState(null);
   const timer = useRef(null);
   const { travel, upcoming, stay, loading, error, pending } = useData(onLogout);
@@ -89,12 +92,14 @@ function Home({ user, onLogout }) {
             <div className="ml-auto flex items-center gap-2">
               {pending > 0 && <span className="mono rounded-full bg-white/25 px-2.5 py-1 text-xs text-white">{pending} syncing</span>}
               <button
-                onClick={() => {
-                  if (window.confirm(pending > 0 ? `Log out ${user}? ${pending} entries have not finished syncing and will be lost.` : `Log out ${user}?`)) onLogout();
+                onClick={async () => {
+                  const msg = pending > 0 ? `Log out ${user}?
+${pending} entries have not finished syncing and will be lost.` : `Log out ${user}?`;
+                  if (await confirm(msg, { confirmLabel: "Logout" })) onLogout();
                 }}
-                className="rounded-full bg-white/25 px-3 py-1 text-xs font-semibold text-white active:scale-95"
+                className="rounded-full bg-white/25 px-3.5 py-1 text-xs font-semibold text-white active:scale-95"
               >
-                {user.split(" ")[0]} · Logout
+                Logout
               </button>
             </div>
           </div>
@@ -110,6 +115,8 @@ function Home({ user, onLogout }) {
         {tab === "stay" && <StayForm stays={stay} people={people} person={activePerson} setPerson={choosePerson} notify={notify} />}
         {tab === "insights" && <Insights travel={travel} stay={stay} people={people} person={activePerson} loading={loading} />}
       </main>
+
+      {confirmUI}
 
       {toast && (
         <div className="toast-in pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">

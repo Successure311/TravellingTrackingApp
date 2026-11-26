@@ -36,8 +36,9 @@ export default function Login({ onDone }) {
     setErr("");
     try {
       if (isReg) await register(name, pass);
+      // one request checks the login AND brings back this traveller's data
       const out = await login(name, pass);
-      onDone({ name: out.name || name, pass });
+      onDone({ name: out.people?.[0]?.Name || name, pass }, out);
     } catch (ex) {
       setErr(ex.server ? ex.message : "Could not reach the server. Check your internet and try again.");
     } finally {
