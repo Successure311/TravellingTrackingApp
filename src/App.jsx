@@ -28,6 +28,11 @@ export default function App() {
           // a different traveller on this device must not see the last one's saved copy
           if (getSession()?.name !== s.name) clearSession();
           saveSession(s);
+          try {
+            localStorage.setItem("wayfarer_tab", "travel"); // every login opens on Travelling
+          } catch {
+            /* ignore */
+          }
           if (data) primeCache(data);
           setSession(s);
         }}
